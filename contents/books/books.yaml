@@ -213,3 +213,6 @@
 - id: the-end-of-average
   bookTitle: ハーバードの個性学入門 平均思考は捨てなさい
   bookAuthor: Todd Rose, 小坂恵理
+- id: accelerate-the-science-of-lean-software-and-devops
+  bookTitle: Lean と DevOps の科学 [Accelerate] テクノロジーの戦略的活用が組織変革を加速する
+  bookAuthor: Nicole Forsgren, Ph.D. Jez Humble, Gene Kim, 武舎広幸, 武舎るみ
