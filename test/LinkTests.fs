@@ -7,6 +7,23 @@ open Expecto
 open Microsoft.Playwright
 open TestHelpers
 
+let private handlerScriptsAreInsideHead =
+    test "Injected handler scripts render inside the head" {
+        for path in [ "archives.html"; "tags.html"; "tags/markdown.html" ] do
+            let html = File.ReadAllText(Path.Combine(outputRoot, path))
+            let headStart = html.IndexOf("<head>", StringComparison.OrdinalIgnoreCase)
+            let handlerScript = html.IndexOf("/js/handler.js", StringComparison.Ordinal)
+
+            let headEnd =
+                if headStart < 0 then
+                    -1
+                else
+                    html.IndexOf("</head>", headStart, StringComparison.OrdinalIgnoreCase)
+
+            (headStart >= 0 && handlerScript > headStart && handlerScript < headEnd)
+            |> Expecto.Flip.Expect.equal $"The handler script should be inside the head of %s{path}" true
+    }
+
 let private internalLinks =
     testTask "Generated internal links resolve to pages and fragment targets" {
         use! (server: DevServer) = DevServer.StartAsync()
@@ -111,8 +128,74 @@ let private internalLinks =
                 if not (Set.contains fragment availableTargets) then
                     failures.Add $"%s{source}: %s{path}#%s{fragment} has no matching fragment target"
 
+        let! tagResponse = page.GotoAndCheck $"%s{baseUrl}/tags/markdown.html"
+
+        match tagResponse with
+        | Error message -> failtest message
+        | Ok _ -> ()
+
+        let titleLink =
+            page.Locator $"a[href='%s{server.Root}/posts/2023-02-01-about-markdown-parser.html']"
+
+        let! titleLinkCount = titleLink.CountAsync()
+
+        titleLinkCount
+        |> Expecto.Flip.Expect.equal "The Markdown tag page should contain the post title link" 1
+
+        let! inlineCodeCount = titleLink.Locator("code").CountAsync()
+
+        inlineCodeCount
+        |> Expecto.Flip.Expect.equal "The post title should preserve its inline code markup" 1
+
+        let! inlineCodeText = titleLink.Locator("code").InnerTextAsync()
+
+        inlineCodeText
+        |> Expecto.Flip.Expect.equal "The inline code should preserve the title text" "code sample"
+
+        let! response = page.GotoAndCheck $"%s{baseUrl}/404.html"
+
+        match response with
+        | Error message -> failtest message
+        | Ok _ -> ()
+
+        let navigation = page.Locator "nav.tabs"
+
+        let! titleLinkCount =
+            navigation.Locator("a[href='/blog-fable/index.html'][title='Blog Fable']").CountAsync()
+
+        Expect.equal 1 titleLinkCount "The frame should render the titled home link"
+
+        let! archivesLinkCount =
+            navigation.Locator("a[href='/blog-fable/archives.html'][title='Archives']").CountAsync()
+
+        Expect.equal 1 archivesLinkCount "The frame should render the archives link"
+
+        let! searchConfigCount = navigation.Locator("pagefind-config").CountAsync()
+        Expect.equal 1 searchConfigCount "The frame should render the Pagefind configuration"
+
+        let! searchBaseUrl =
+            navigation.Locator("pagefind-config").GetAttributeAsync "base-url"
+
+        Expect.equal
+            (Some "/blog-fable/")
+            (Option.ofObj searchBaseUrl)
+            "The Pagefind base URL should match the site root"
+
+        let! tagFilterCount =
+            navigation.Locator("pagefind-filter-dropdown[filter='tag']").CountAsync()
+
+        Expect.equal 1 tagFilterCount "The frame should render the tag filter"
+
+        let! description =
+            page.Locator("head > meta[name='description']").GetAttributeAsync "content"
+
+        Expect.equal
+            (Some "A small Fable app project to generate static pages")
+            (Option.ofObj description)
+            "The 404 page should keep the configured description"
+
         if failures.Count > 0 then
             failtestf "Broken internal links:\n%s" (String.concat "\n" failures)
     }
 
-let tests = testList "Links" [ internalLinks ]
+let tests = testList "Links" [ handlerScriptsAreInsideHead; internalLinks ]
