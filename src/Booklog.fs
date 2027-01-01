@@ -2,6 +2,7 @@ module Booklog
 
 open System
 open Common
+open Fumi
 
 type Booklog =
     abstract date: string
@@ -48,8 +49,6 @@ module Parser =
 
 [<AutoOpen>]
 module Misc =
-    open Feliz
-
     let private datesInYear year =
         let startDate =
             let d = DateTime(year, 1, 1)
@@ -81,9 +80,9 @@ module Misc =
 
     let private generateYearLink baseUrl (className: string) year =
         Html.a [
-            prop.className className
-            prop.href $"{baseUrl}/{year}.html"
-            prop.children [ Html.span [ Html.text (string year) ] ]
+            Attr.className className
+            Attr.href $"{baseUrl}/{year}.html"
+            Html.span [ Html.text (string year) ]
         ]
 
     let private generateCalendar
@@ -120,7 +119,7 @@ module Misc =
                     endOfWeek |> DateTime.toShortMonthName
                 else
                     "")
-            |> List.map (fun m -> Html.th [ prop.children [ Html.span m ] ])
+            |> List.map (fun month -> Html.th [ Html.span [ Html.text month ] ])
 
         let calendar =
             days
@@ -131,8 +130,8 @@ module Misc =
                     | DayOfWeek.Wednesday
                     | DayOfWeek.Friday ->
                         Html.td [
-                            prop.className "dow"
-                            prop.children [ Html.span (dow |> DateTime.toShortDayName) ]
+                            Attr.className "dow"
+                            Html.span [ Html.text (dow |> DateTime.toShortDayName) ]
                         ]
                     | _ -> Html.td []
 
@@ -143,12 +142,13 @@ module Misc =
                             match Map.tryFind d dateMap with
                             | Some count ->
                                 let date = d |> DateTime.toRFC3339Date
-                                "log", [ Html.a [ prop.href $"#{date}-{count}"; prop.title $"{date} ({count})" ] ]
+
+                                "log", [ Html.a [ Attr.href $"#{date}-{count}"; Attr.title $"{date} ({count})" ] ]
                             | None -> if d.Year <> year then "other-year", [] else "no-log", []
 
-                        Html.td [ prop.className cls; prop.children anchor ])
+                        Html.td [ Attr.className cls; yield! anchor ])
 
-                Html.tr [ prop.children (dowCell :: dowRows) ])
+                Html.tr [ dowCell; yield! dowRows ])
 
         let generateYearLinkOf className =
             function
@@ -156,33 +156,25 @@ module Misc =
             | None -> Html.span []
 
         Html.div [
-            prop.className "calendar-layout block"
-            prop.children [
+            Attr.className "calendar-layout block"
+            Html.div [
+                Attr.className "calendar-navigation is-flex is-align-items-center"
                 Html.div [
-                    prop.className "calendar-navigation is-flex is-align-items-center"
-                    prop.children [
-                        Html.div [
-                            prop.className "calendar-year-link has-text-left is-size-7"
-                            prop.children [ prevYear |> generateYearLinkOf "prev" ]
-                        ]
-                        Html.div [
-                            prop.className "calendar-streak has-text-centered mx-2"
-                            prop.children [ stats ]
-                        ]
-                        Html.div [
-                            prop.className "calendar-year-link has-text-right is-size-7"
-                            prop.children [ nextYear |> generateYearLinkOf "next" ]
-                        ]
-                    ]
+                    Attr.className "calendar-year-link has-text-left is-size-7"
+                    prevYear |> generateYearLinkOf "prev"
                 ]
+                Html.div [ Attr.className "calendar-streak has-text-centered mx-2"; stats ]
                 Html.div [
-                    prop.className "calendar-container"
-                    prop.children [
-                        Html.table [
-                            prop.className "calendar"
-                            prop.children [ Html.thead [ Html.tr (empty :: header) ]; Html.tbody calendar ]
-                        ]
-                    ]
+                    Attr.className "calendar-year-link has-text-right is-size-7"
+                    nextYear |> generateYearLinkOf "next"
+                ]
+            ]
+            Html.div [
+                Attr.className "calendar-container"
+                Html.table [
+                    Attr.className "calendar"
+                    Html.thead [ Html.tr (empty :: header) ]
+                    Html.tbody calendar
                 ]
             ]
         ]
@@ -285,19 +277,17 @@ module Misc =
             | _ -> 0, 0 // NOTE: Neither current nor longest will ever be None individually.
 
         Html.div [
-            prop.className "streak"
-            prop.children [
-                Html.text $"current: {current}, longest: {longest}, max pages read: {maxPagesRead}"
-            ]
+            Attr.className "streak"
+            Html.text $"current: {current}, longest: {longest}, max pages read: {maxPagesRead}"
         ]
 
-    let private generateLink (href: 'T -> string) (children: 'T -> ReactElement list) (x: 'T) =
-        Html.a [ prop.href (href x); prop.children (children x) ]
+    let private generateLink (href: 'T -> string) (children: 'T -> HtmlProperty list) (x: 'T) =
+        Html.a [ Attr.href (href x); yield! children x ]
 
-    let private generateLinks (className: string) (href: 'T -> string) (children: 'T -> ReactElement list) pages =
+    let private generateLinks (className: string) (href: 'T -> string) (children: 'T -> HtmlProperty list) pages =
         let links = pages |> List.map (fun x -> Html.li [ generateLink href children x ])
 
-        Html.ul [ prop.className className; prop.children links ]
+        Html.ul [ Attr.className className; yield! links ]
 
     let generateBooklogLinks baseUrl years =
         generateLinks
@@ -334,22 +324,19 @@ module Misc =
                     |> Option.bind tryGetDateRange
                     |> Option.map (fun (s, e) -> $"{s}〜{e}")
 
-                Html.li [
-                    prop.className "book-link"
-                    prop.children [
-                        generateLink (bookIdLink baseUrl) bookTitleText book
-                        match rangeText with
-                        | Some t -> Html.span [ prop.className "content is-small"; prop.children [ Html.text t ] ]
-                        | None -> Html.none
-                    ]
-                ])
+                let dateRange =
+                    rangeText
+                    |> Option.map (fun text -> Html.span [ Attr.className "content is-small"; Html.text text ])
+                    |> Option.toList
 
-        Html.ul [ prop.className "book-links"; prop.children links ]
+                Html.li [ Attr.className "book-link"; generateBookLink baseUrl book; yield! dateRange ])
+
+        Html.ul [ Attr.className "book-links"; yield! links ]
 
     let generateBooklogNotes (notes: string option) =
         notes
         |> function
-            | Some notes -> Html.p [ prop.dangerouslySetInnerHTML (Parser.parseMarkdown notes) ]
+            | Some notes -> Html.p [ Html.raw (Parser.parseMarkdown notes) ]
             | None -> Html.p []
 
     let private countReadPages (pages: string) =
@@ -363,75 +350,64 @@ module Misc =
         {
             priority: string
             basePath: string
-            links: Fable.React.ReactElement list
+            links: HtmlProperty list
             books: Map<string, Book>
             year: int
             prevYear: int option
             nextYear: int option
-            stats: Fable.React.ReactElement
+            stats: HtmlProperty
             index: bool
         }
 
     let private booklogJumpLinks =
         Html.nav [
-            prop.className "block is-size-7"
-            prop.ariaLabel "Booklog lists"
-            prop.children [
-                Html.a [
-                    prop.className "is-inline-block py-2 mr-4"
-                    prop.href "#booklog-years"
-                    prop.text "Years ↓"
-                ]
-                Html.a [
-                    prop.className "is-inline-block py-2"
-                    prop.href "#booklog-books"
-                    prop.text "Books ↓"
-                ]
+            Attr.className "block is-size-7"
+            Attr.custom "aria-label" "Booklog lists"
+            Html.a [
+                Attr.className "is-inline-block py-2 mr-4"
+                Attr.href "#booklog-years"
+                Html.text "Years ↓"
+            ]
+            Html.a [
+                Attr.className "is-inline-block py-2"
+                Attr.href "#booklog-books"
+                Html.text "Books ↓"
             ]
         ]
 
-    let private withBooklogNavigation content =
+    let private withBooklogNavigation (content: HtmlProperty list) =
         [
             Html.div [
-                prop.id "booklog-top"
-                prop.className "booklog-page"
-                prop.children (
-                    content
-                    @ [
-                        Html.div [ prop.id "booklog-bottom" ]
-                        Html.nav [
-                            prop.className "booklog-navigation container"
-                            prop.ariaLabel "Booklog navigation"
-                            prop.children [
-                                Html.div [
-                                    prop.className "section is-flex is-justify-content-flex-end"
-                                    prop.children [
-                                        Html.a [
-                                            prop.className "button"
-                                            prop.href "#booklog-top"
-                                            prop.ariaLabel "Go to top"
-                                            prop.title "Go to top"
-                                            prop.text "↑"
-                                        ]
-                                        Html.a [
-                                            prop.className "button"
-                                            prop.href "#booklog-bottom"
-                                            prop.ariaLabel "Go to bottom"
-                                            prop.title "Go to bottom"
-                                            prop.text "↓"
-                                        ]
-                                    ]
-                                ]
-                            ]
+                Attr.custom "id" "booklog-top"
+                Attr.className "booklog-page"
+                yield! content
+                Html.div [ Attr.custom "id" "booklog-bottom" ]
+                Html.nav [
+                    Attr.className "booklog-navigation container"
+                    Attr.custom "aria-label" "Booklog navigation"
+                    Html.div [
+                        Attr.className "section is-flex is-justify-content-flex-end"
+                        Html.a [
+                            Attr.className "button"
+                            Attr.href "#booklog-top"
+                            Attr.custom "aria-label" "Go to top"
+                            Attr.title "Go to top"
+                            Html.text "↑"
+                        ]
+                        Html.a [
+                            Attr.className "button"
+                            Attr.href "#booklog-bottom"
+                            Attr.custom "aria-label" "Go to bottom"
+                            Attr.title "Go to bottom"
+                            Html.text "↓"
                         ]
                     ]
-                )
+                ]
             ]
         ]
 
     let private generateBooklogList (def: BooklogDef) (logs: Booklog list) =
-        let header =
-            Html.h1 [ prop.className "title"; prop.children (Html.text $"Booklog {def.year}") ]
+        let header = Html.h1 [ Attr.className "title"; Html.text $"Booklog {def.year}" ]
 
         let booklogCalendar =
             generateCalendar def.year def.prevYear def.nextYear def.basePath def.stats logs
@@ -447,42 +423,38 @@ module Misc =
                 let book = Map.tryFind log.bookTitle def.books
 
                 Html.div [
-                    prop.className "block"
-                    prop.children [
-                        Html.p [
-                            prop.id $"{log.date}-{i + 1}"
-                            prop.className "title is-4"
-                            prop.children [ Html.text log.date ]
-                        ]
-                        Html.p [
-                            prop.className "subtitle content is-small"
-                            prop.children [
-                                match book with
-                                | Some book -> book |> generateBookLink def.basePath
-                                | None -> Html.text log.bookTitle
-                                Html.text ", read count: "
-                                Html.text (
-                                    let rc =
-                                        log.readCount
-                                        |> function
-                                            | Some rc -> rc
-                                            | None -> 1
-
-                                    book
-                                    |> function
-                                        | Some book -> book.previouslyRead
-                                        | _ -> None
-                                    |> function
-                                        | Some pr when pr -> $"n+{rc}"
-                                        | _ -> $"{rc}"
-                                )
-                                Html.text ", page: "
-                                Html.text log.pages
-                                log.pages |> countReadPages |> Html.text
-                            ]
-                        ]
-                        notes
+                    Attr.className "block"
+                    Html.p [
+                        Attr.custom "id" $"{log.date}-{i + 1}"
+                        Attr.className "title is-4"
+                        Html.text log.date
                     ]
+                    Html.p [
+                        Attr.className "subtitle content is-small"
+                        match book with
+                        | Some book -> book |> generateBookLink def.basePath
+                        | None -> Html.text log.bookTitle
+                        Html.text ", read count: "
+                        Html.text (
+                            let rc =
+                                log.readCount
+                                |> function
+                                    | Some rc -> rc
+                                    | None -> 1
+
+                            book
+                            |> function
+                                | Some book -> book.previouslyRead
+                                | _ -> None
+                            |> function
+                                | Some pr when pr -> $"n+{rc}"
+                                | _ -> $"{rc}"
+                        )
+                        Html.text ", page: "
+                        Html.text log.pages
+                        log.pages |> countReadPages |> Html.text
+                    ]
+                    notes
                 ])
 
         let booksOfYear =
@@ -499,54 +471,48 @@ module Misc =
         [
             header
             Html.div [
-                prop.className "section"
-                prop.children [ booklogCalendar; booklogJumpLinks; Html.div booklogRows ]
+                Attr.className "section"
+                booklogCalendar
+                booklogJumpLinks
+                Html.div booklogRows
             ]
-            Html.h2 $"Books of %d{def.year} (%d{booksOfYear |> List.length})"
+            Html.h2 [ Html.text $"Books of %d{def.year} (%d{booksOfYear |> List.length})" ]
             booksOfYearLinks
         ]
         @ def.links
         |> withBooklogNavigation
 
-    let private generateBooklogSummary (links: Fable.React.ReactElement list) (book: Book) (logs: Booklog list) =
+    let private generateBooklogSummary (links: HtmlProperty list) (book: Book) (logs: Booklog list) =
         let header =
-            Html.h1 [
-                prop.className "title"
-                prop.children (Html.text $"Booklog - {book.bookTitle}")
-            ]
+            Html.h1 [ Attr.className "title"; Html.text $"Booklog - {book.bookTitle}" ]
 
-        let bookAuthor =
-            Html.p [ prop.className "subtitle"; prop.children [ Html.text book.bookAuthor ] ]
+        let bookAuthor = Html.p [ Attr.className "subtitle"; Html.text book.bookAuthor ]
 
         let booklogRows =
             logs
             |> List.map (fun log ->
                 Html.div [
-                    prop.className "block"
-                    prop.children [
-                        log.notes |> generateBooklogNotes
-                        Html.p [
-                            prop.className "content is-small booklog-info"
-                            prop.children [
-                                Html.text log.date
-                                Html.text ", read count: "
-                                Html.text (
-                                    let rc =
-                                        log.readCount
-                                        |> function
-                                            | Some rc -> rc
-                                            | None -> 1
+                    Attr.className "block"
+                    log.notes |> generateBooklogNotes
+                    Html.p [
+                        Attr.className "content is-small booklog-info"
+                        Html.text log.date
+                        Html.text ", read count: "
+                        Html.text (
+                            let rc =
+                                log.readCount
+                                |> function
+                                    | Some rc -> rc
+                                    | None -> 1
 
-                                    book.previouslyRead
-                                    |> function
-                                        | Some pr when pr -> $"n+{rc}"
-                                        | _ -> $"{rc}"
-                                )
-                                Html.text ", page: "
-                                Html.text log.pages
-                                log.pages |> countReadPages |> Html.text
-                            ]
-                        ]
+                            book.previouslyRead
+                            |> function
+                                | Some pr when pr -> $"n+{rc}"
+                                | _ -> $"{rc}"
+                        )
+                        Html.text ", page: "
+                        Html.text log.pages
+                        log.pages |> countReadPages |> Html.text
                     ]
                 ])
 
@@ -554,10 +520,7 @@ module Misc =
         [
             header
             bookAuthor
-            Html.div [
-                prop.className "section"
-                prop.children [ booklogJumpLinks; Html.div booklogRows ]
-            ]
+            Html.div [ Attr.className "section"; booklogJumpLinks; Html.div booklogRows ]
         ]
         @ links
         |> withBooklogNavigation
@@ -581,7 +544,7 @@ module Misc =
         (conf: FrameConfiguration)
         (def: 'D)
         (getId: 'D -> string)
-        (generate: 'D -> 'T list -> Fable.React.ReactElement list)
+        (generate: 'D -> 'T list -> HtmlProperty list)
         (primary: 'D -> bool)
         (booklogs: 'T list)
         =
@@ -601,7 +564,7 @@ module Misc =
                     url = $"%s{conf.url}%s{def.basePath}/%s{id}.html"
                 }
 
-        let content = booklogs |> generate def |> frame conf |> Parser.parseReactStaticHtml
+        let content = booklogs |> generate def |> HtmlFrame.frame conf |> Html.serialize
 
         let lastmod = booklogs |> List.maxBy _.date |> _.date
 
@@ -627,7 +590,7 @@ module Misc =
         {
             priority: string
             basePath: string
-            links: Fable.React.ReactElement list
+            links: HtmlProperty list
             book: Book
         }
 

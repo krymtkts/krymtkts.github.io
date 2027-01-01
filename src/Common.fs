@@ -4,7 +4,7 @@ open System
 open System.Text.RegularExpressions
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
+open Fumi
 open Node.Extra
 
 [<RequireQualifiedAccess>]
@@ -219,22 +219,9 @@ module Parser =
     let parseMarkdownSource content =
         let frontMatter, markdown = extractFrontMatter content
 
-        let reactElement =
-            Html.div [
-                prop.className "section"
-                prop.dangerouslySetInnerHTML (parseMarkdown markdown)
-            ]
+        let html = Html.div [ Attr.className "section"; Html.raw (parseMarkdown markdown) ]
 
-        frontMatter, markdown, reactElement
-
-    /// Parses a React element invoking ReactDOMServer.renderToString
-    let parseReact el = ReactDOMServer.renderToString el
-
-    /// Parses a React element invoking ReactDOMServer.renderToStaticMarkup
-    let parseReactStaticMarkup el = ReactDOMServer.renderToStaticMarkup el
-
-    let parseReactStaticHtml el =
-        @"<!DOCTYPE html>" + ReactDOMServer.renderToStaticMarkup el
+        frontMatter, markdown, html
 
 [<AutoOpen>]
 module Misc =
@@ -268,7 +255,7 @@ module Misc =
         {
             frontMatter: Parser.FrontMatter option
             markdown: string
-            content: ReactElement
+            content: HtmlProperty
             description: string
             layout: Layout
             source: string
@@ -416,7 +403,7 @@ module Xml =
                 match meta.frontMatter with
                 | Some fm -> fm.author
                 | None -> None
-            description = meta.content |> Parser.parseReactStaticMarkup |> simpleEscape
+            description = Html.serialize [ meta.content ] |> simpleEscape
             pubDate = pubDate
         }
 
@@ -475,20 +462,8 @@ module Xml =
 [<AutoOpen>]
 module Component =
 
-    type NavItem =
-        | Text of string
-        | Element of string * Fable.React.ReactElement
-
-    let liA ref (title: NavItem) =
-        let children =
-            function
-            | Text s -> [ prop.title s; prop.text s ]
-            | Element(s, el) -> [ prop.title s; prop.children [ el ] ]
-
-        Html.li [ Html.a <| prop.href ref :: children title ]
-
-    let liAFumi ref children : Fumi.HtmlProperty =
-        Fumi.Html.li [ Fumi.Html.a (Fumi.Html.Attr.href ref :: children) ]
+    let liAFumi ref children : HtmlProperty =
+        Html.li [ Html.a (Attr.href ref :: children) ]
 
     let tagToLiFumi root tag count =
         let leaf = Directory.leaf $"{tag}.html"
@@ -496,7 +471,7 @@ module Component =
         let ref = Util.mdToHtml leaf |> Directory.join3 "/" root |> normalizeUrlPath
         let titleWithCount = $"{title} ({count})"
 
-        liAFumi ref [ Fumi.Html.Attr.title titleWithCount; Fumi.Html.text titleWithCount ]
+        liAFumi ref [ Attr.title titleWithCount; Html.text titleWithCount ]
 
     let metaToLiFumi root meta =
         let leaf = Directory.leaf meta.source
@@ -513,56 +488,50 @@ module Component =
 
         let ref = Util.mdToHtml leaf |> Directory.join3 "/" root |> normalizeUrlPath
 
-        liAFumi ref [ Fumi.Html.raw title ]
+        liAFumi ref [ Html.raw title ]
 
     let header (tagRoot: string) (pubDate: string option) (fm: Parser.FrontMatter option) =
         let date pubDate fmDate =
             let date =
                 match pubDate, fmDate with
-                | Some pub, Some upd -> $"%s{pub} - Last updated on %s{upd}"
-                | Some pub, _ -> pub
-                | _, Some pub -> pub
-                | _ -> null
+                | Some pub, Some upd -> Some $"%s{pub} - Last updated on %s{upd}"
+                | Some pub, _ -> Some pub
+                | _, Some pub -> Some pub
+                | _ -> None
 
-            Html.div [ prop.className "date"; prop.text date ]
+            Html.div [ Attr.className "date"; Html.text (Option.defaultValue "" date) ]
 
-        let header =
-            match fm with
-            | Some fm ->
-                [
-                    date pubDate fm.date
-                    Html.h1 [
-                        prop.className [ "title" ]
-                        prop.dangerouslySetInnerHTML (fm.title |> Util.parseMarkdownInline)
-                    ]
-                    match fm.subtitle with
-                    | Some subtitle ->
-                        Html.p [
-                            prop.className [ "subtitle"; "is-4" ]
-                            prop.dangerouslySetInnerHTML (subtitle |> Util.parseMarkdownInline)
-                        ]
-                    | None -> Html.none
-                    Html.div [
-                        prop.className [ "tags" ]
-                        prop.custom ("data-pagefind-ignore", "index")
-                        prop.children (
-                            match fm.tags with
-                            | Some tags -> tags
-                            | None -> [||]
-                            |> Seq.map (fun tag ->
-                                Html.a [
-                                    prop.href $"%s{tagRoot}%s{tag}.html"
-                                    prop.title tag
-                                    prop.className "tag is-medium"
-                                    prop.custom ("data-pagefind-filter", "tag")
-                                    prop.text tag
-                                ])
-                        )
-                    ]
-                ]
-            | None -> []
+        match fm with
+        | Some fm ->
+            let subtitle =
+                fm.subtitle
+                |> Option.map (fun subtitle ->
+                    Html.p [
+                        Attr.classes [ "subtitle"; "is-4" ]
+                        Html.raw (Util.parseMarkdownInline subtitle)
+                    ])
+                |> Option.toList
 
-        header
+            let tags =
+                fm.tags
+                |> Option.defaultValue [||]
+                |> Array.toList
+                |> List.map (fun tag ->
+                    Html.a [
+                        Attr.href $"%s{tagRoot}%s{tag}.html"
+                        Attr.title tag
+                        Attr.classes [ "tag"; "is-medium" ]
+                        Attr.data "pagefind-filter" "tag"
+                        Html.text tag
+                    ])
+
+            [
+                date pubDate fm.date
+                Html.h1 [ Attr.className "title"; Html.raw (Util.parseMarkdownInline fm.title) ]
+                yield! subtitle
+                Html.div [ Attr.className "tags"; Attr.data "pagefind-ignore" "index"; yield! tags ]
+            ]
+        | None -> []
 
     type LlmLinks =
         {
@@ -594,141 +563,6 @@ module Component =
             future: bool
         }
 
-    let frame (conf: FrameConfiguration) (content: Fable.React.ReactElement list) =
-        let themeSelector =
-            [
-                Html.li [
-                    prop.children [
-                        Html.button [
-                            prop.className "theme-toggle theme-toggle-light"
-                            prop.custom ("data-theme", "light")
-                            prop.title "Light theme"
-                        ]
-                        Html.button [
-                            prop.className "theme-toggle theme-toggle-dark"
-                            prop.custom ("data-theme", "dark")
-                            prop.title "Dark theme"
-                        ]
-                        Html.button [
-                            prop.className "theme-toggle theme-toggle-system"
-                            prop.custom ("data-theme", "system")
-                            prop.title "System Default"
-                        ]
-                    ]
-                ]
-            ]
-
-        let navbarItems =
-            conf.navItems
-            |> List.map (function
-                | FrameData.Title navi ->
-                    liA $"%s{conf.pathRoot}%s{navi.path}"
-                    <| Element(navi.text, Html.p [ prop.text navi.text ])
-                | FrameData.Link navi -> liA $"%s{conf.pathRoot}%s{navi.path}" <| Text navi.text
-                | FrameData.Search ->
-                    Html.li [
-                        HtmlHelper.createElement "pagefind-config" [
-                            prop.custom ("bundle-path", $"%s{conf.pathRoot}/pagefind/")
-                            prop.custom ("base-url", $"%s{conf.pathRoot}/")
-                            prop.custom ("lang", "en")
-                            prop.custom ("faceted", "true")
-                        ]
-                        HtmlHelper.createElement "pagefind-modal-trigger" [
-                            prop.custom ("shortcut", "/")
-                            prop.custom ("compact", "true")
-                        ]
-                        HtmlHelper.createElement "pagefind-modal" [
-                            prop.children [
-                                HtmlHelper.createElement "pagefind-modal-header" [
-                                    prop.children [ HtmlHelper.createElement "pagefind-input" [] ]
-                                ]
-                                HtmlHelper.createElement "pagefind-modal-body" [
-                                    prop.children [
-                                        HtmlHelper.createElement "pagefind-filter-dropdown" [
-                                            prop.custom ("filter", "section")
-                                            prop.custom ("label", "Section")
-                                            prop.custom ("single-select", "true")
-                                        ]
-                                        HtmlHelper.createElement "pagefind-filter-dropdown" [
-                                            prop.custom ("filter", "tag")
-                                            prop.custom ("label", "Tag")
-                                        ]
-                                        HtmlHelper.createElement "pagefind-summary" []
-                                        HtmlHelper.createElement "pagefind-results" []
-                                    ]
-                                ]
-                                HtmlHelper.createElement "pagefind-modal-footer" [
-                                    prop.children [ HtmlHelper.createElement "pagefind-keyboard-hints" [] ]
-                                ]
-                            ]
-                        ]
-                    ])
-
-        let navbar = Html.ul [ prop.children (navbarItems @ themeSelector) ]
-
-        let pagefindSection =
-            conf.pagefindSection
-            |> Option.map (fun section -> Html.span [ prop.custom ("data-pagefind-filter", $"section:%s{section}") ])
-            |> Option.toList
-
-        let llmLinks =
-            conf.llmLinks
-            |> Option.map (fun links ->
-                [
-                    Html.link [ prop.rel "alternate"; prop.type' "text/markdown"; prop.href links.markdown ]
-                    Html.link [ prop.rel "describedby"; prop.href links.describedBy ]
-                ])
-            |> Option.defaultValue []
-
-        let main =
-            [
-                Html.head (
-                    [
-                        Html.title [ prop.text conf.title ]
-                        Html.meta [ prop.charset "utf-8" ]
-                        match conf.author with
-                        | Some author -> Html.meta [ prop.name "author"; prop.content author ]
-                        | None -> ()
-                        Html.meta [ prop.name "description"; prop.content conf.description ]
-                        Html.meta [ prop.name "viewport"; prop.content "width=device-width, initial-scale=1" ]
-                        Html.meta [ prop.custom ("property", "og:site_name"); prop.content conf.name ]
-                        Html.meta [ prop.custom ("property", "og:title"); prop.content conf.title ]
-                        Html.meta [ prop.custom ("property", "og:description"); prop.content conf.description ]
-                        Html.meta [ prop.custom ("property", "og:url"); prop.content conf.url ]
-                        Html.link [ prop.rel "canonical"; prop.href conf.url ]
-                        Html.link [ prop.rel "icon"; prop.href conf.favicon ]
-                        Html.link [ prop.rel "stylesheet"; prop.href conf.pagefindStyle ]
-                        Html.script [ prop.src conf.pagefindScript; prop.type' "module" ]
-                        Html.link [ prop.rel "stylesheet"; prop.type' "text/css"; prop.href conf.style ]
-                        Html.link [ prop.rel "stylesheet"; prop.type' "text/css"; prop.href conf.highlightStyle ]
-                    ]
-                    @ llmLinks
-                    @ (conf.additionalMetaContents
-                       |> List.map (fun meta -> Html.meta [ prop.name meta.name; prop.content meta.content ]))
-                )
-                Html.body [
-                    Html.nav [ prop.className "tabs"; prop.children [ navbar ] ]
-                    Html.main [
-                        prop.className "container"
-                        prop.children [
-                            Html.div [ prop.className "content"; prop.children (pagefindSection @ content) ]
-                        ]
-                    ]
-                ]
-                Html.footer [
-                    prop.className "footer"
-                    prop.children [
-                        Html.div [ prop.className "container"; prop.text ($"Copyright © %s{conf.copyright}") ]
-                    ]
-                ]
-            ]
-
-        let scripts =
-            conf.scriptInjection
-            |> List.map (fun src -> Html.script [ prop.type' "text/javascript"; prop.src src ])
-
-        Html.html [ prop.lang conf.lang; prop.children (scripts @ main) ]
-
     type FooterButton =
         | Prev
         | Next
@@ -751,21 +585,23 @@ module Component =
                     | Prev -> t, "prev"
                     | Next -> t, "next"
 
+
                 Html.a [
-                    prop.classes [ className; "button" ]
-                    prop.href ref
-                    prop.title text
-                    prop.children [ Html.span [ prop.dangerouslySetInnerHTML text ] ]
+                    Attr.classes [ className; "button" ]
+                    Attr.href ref
+                    Attr.title text
+                    Html.span [ Html.raw text ]
                 ]
-            | None -> null
+                |> Some
+            | None -> None
 
         let prev = button Prev prev
         let next = button Next next
 
         [
             Html.div [
-                prop.className "buttons"
-                prop.custom ("data-pagefind-ignore", "all")
-                prop.children [ prev; next ]
+                Attr.className "buttons"
+                Attr.data "pagefind-ignore" "all"
+                yield! [ prev; next ] |> List.choose id
             ]
         ]

@@ -18,6 +18,42 @@ type HtmlProperty =
     | Attribute of HtmlAttribute
     | Node of HtmlNode
 
+module Attr =
+    let private htmlAttribute name content =
+        HtmlAttribute.Value(name, content) |> HtmlProperty.Attribute
+
+    let custom = htmlAttribute
+
+    let boolean name enabled =
+        HtmlAttribute.Boolean(name, enabled) |> HtmlProperty.Attribute
+
+    let data name content = htmlAttribute $"data-%s{name}" content
+
+    let className = htmlAttribute "class"
+
+    let classes values =
+        values |> String.concat " " |> htmlAttribute "class"
+
+    let href = htmlAttribute "href"
+
+    let title = htmlAttribute "title"
+
+    let rel = htmlAttribute "rel"
+
+    let type' = htmlAttribute "type"
+
+    let src = htmlAttribute "src"
+
+    let lang = htmlAttribute "lang"
+
+    let name = htmlAttribute "name"
+
+    let content = htmlAttribute "content"
+
+    let charset = htmlAttribute "charset"
+
+    let property = htmlAttribute "property"
+
 module Html =
     let private splitProperties properties =
         let attributes =
@@ -52,45 +88,13 @@ module Html =
     let text value = HtmlNode.Text value |> node
 
     /// NOTE: This bypasses escaping and is an interop escape hatch for trusted HTML from other renderers.
-    /// The blog-fable use is temporary and should move to Fumi nodes when its Markdown renderer supports inline titles.
+    /// blog-fable temporarily uses it for Marked-rendered Markdown bodies and inline front matter titles and subtitles.
+    /// Replace those uses with Fumi nodes when the Markdown renderer supports the required syntax.
     let raw value = HtmlNode.Raw value |> node
 
     let doctype = HtmlNode.Doctype |> node
 
     let customElement name properties = element name properties
-
-    module Attr =
-        let private htmlAttribute name content =
-            HtmlAttribute.Value(name, content) |> HtmlProperty.Attribute
-
-        let custom = htmlAttribute
-
-        let boolean name enabled =
-            HtmlAttribute.Boolean(name, enabled) |> HtmlProperty.Attribute
-
-        let data name content = htmlAttribute $"data-%s{name}" content
-
-        let className = htmlAttribute "class"
-
-        let href = htmlAttribute "href"
-
-        let title = htmlAttribute "title"
-
-        let rel = htmlAttribute "rel"
-
-        let type' = htmlAttribute "type"
-
-        let src = htmlAttribute "src"
-
-        let lang = htmlAttribute "lang"
-
-        let name = htmlAttribute "name"
-
-        let content = htmlAttribute "content"
-
-        let charset = htmlAttribute "charset"
-
-        let property = htmlAttribute "property"
 
     let html = element "html"
 
@@ -111,6 +115,18 @@ module Html =
     let h2 = element "h2"
 
     let h3 = element "h3"
+
+    let table = element "table"
+
+    let thead = element "thead"
+
+    let tbody = element "tbody"
+
+    let tr = element "tr"
+
+    let th = element "th"
+
+    let td = element "td"
 
     let p = element "p"
 

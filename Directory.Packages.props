@@ -11,11 +11,10 @@
     <PackageVersion Include="Fable.Core" Version="5.6.1" />
     <PackageVersion Include="Fable.Promise" Version="3.3.0" />
     <PackageVersion Include="Fable.SimpleXml" Version="3.4.0" />
-    <PackageVersion Include="Feliz" Version="3.4.0" />
   </ItemGroup>
   <!-- NOTE: Dependencies of the test project, including the shared development server. -->
   <ItemGroup>
-    <PackageVersion Include="Expecto" Version="11.1.1" />
+    <PackageVersion Include="Expecto" Version="11.1.2" />
     <PackageVersion Include="Fake.Core.Process" Version="6.2.0" />
     <PackageVersion Include="Fake.DotNet.Cli" Version="6.2.0" />
     <PackageVersion Include="Fake.JavaScript.Npm" Version="6.2.0" />
