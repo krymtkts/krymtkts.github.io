@@ -173,7 +173,7 @@ module private Util =
 
     let parseMarkdown (content: string) : string = marked.parse $ content
 
-    let parseMarkdownInline (content: string) : string = marked.parseInline $ content
+let markdownLinkToHtml = Util.mdToHtml
 
 [<RequireQualifiedAccess>]
 module Parser =
@@ -186,14 +186,19 @@ module Parser =
         abstract tags: string array option
         abstract date: string option
 
-    let getFormattedTitle (fm: FrontMatter) =
-        match fm.subtitle with
-        | Some subtitle -> $"{fm.title} - {subtitle}"
-        | None -> fm.title
-        |> Util.parseMarkdownInline
+    let getFormattedTitleInlines (fm: FrontMatter) =
+        [
+            yield! Markdown.Parser.parseInline fm.title
+
+            match fm.subtitle with
+            | Some subtitle ->
+                yield Markdown.Inline.Text " - "
+                yield! Markdown.Parser.parseInline subtitle
+            | None -> ()
+        ]
 
     let getTextTitle (fm: FrontMatter) =
-        Regex.Replace(getFormattedTitle fm, "</?\w+>", "") // TODO: use a better parser.
+        fm |> getFormattedTitleInlines |> Markdown.PlainText.fromInline
 
     let private matchFrontMatter s =
         Regex.Match(s, @"^---\s*\n(?<frontMatter>[\s\S]*?)\n?---\s*\n?(?<content>[\s\S]*)")
@@ -483,12 +488,14 @@ module Component =
 
         let title =
             match meta.frontMatter with
-            | Some fm -> $"%s{prefix}%s{Parser.getFormattedTitle fm}"
-            | None -> leaf
+            | Some fm ->
+                Html.text prefix
+                :: (Parser.getFormattedTitleInlines fm |> Markdown.Html.renderInline)
+            | None -> [ Html.text leaf ]
 
         let ref = Util.mdToHtml leaf |> Directory.join3 "/" root |> normalizeUrlPath
 
-        liAFumi ref [ Html.raw title ]
+        liAFumi ref title
 
     let header (tagRoot: string) (pubDate: string option) (fm: Parser.FrontMatter option) =
         let date pubDate fmDate =
@@ -508,7 +515,7 @@ module Component =
                 |> Option.map (fun subtitle ->
                     Html.p [
                         Attr.classes [ "subtitle"; "is-4" ]
-                        Html.raw (Util.parseMarkdownInline subtitle)
+                        yield! Markdown.Parser.parseInline subtitle |> Markdown.Html.renderInline
                     ])
                 |> Option.toList
 
@@ -527,7 +534,10 @@ module Component =
 
             [
                 date pubDate fm.date
-                Html.h1 [ Attr.className "title"; Html.raw (Util.parseMarkdownInline fm.title) ]
+                Html.h1 [
+                    Attr.className "title"
+                    yield! Markdown.Parser.parseInline fm.title |> Markdown.Html.renderInline
+                ]
                 yield! subtitle
                 Html.div [ Attr.className "tags"; Attr.data "pagefind-ignore" "index"; yield! tags ]
             ]
@@ -574,23 +584,30 @@ module Component =
             | Some meta ->
                 let ref = $"%s{postRoot}%s{meta.leaf}"
 
-                let text, className =
-                    let t =
-                        match meta.frontMatter with
-                        // NOTE: The subtitle is excluded to shorten the button.
-                        | Some fm -> $"%s{meta.date} %s{fm.title |> Util.parseMarkdownInline}"
-                        | None -> $"%s{meta.date} %s{meta.leaf}"
+                let label =
+                    match meta.frontMatter with
+                    // NOTE: The subtitle is excluded to shorten the button.
+                    | Some fm ->
+                        [
+                            yield Markdown.Inline.Text $"%s{meta.date} "
+                            yield! Markdown.Parser.parseInline fm.title
+                        ]
+                    | None -> [ Markdown.Inline.Text $"%s{meta.date} %s{meta.leaf}" ]
 
+                let renderedLabel = Markdown.Html.renderInline label
+                let text = Html.serialize renderedLabel
+
+                let className =
                     match button with
-                    | Prev -> t, "prev"
-                    | Next -> t, "next"
+                    | Prev -> "prev"
+                    | Next -> "next"
 
 
                 Html.a [
                     Attr.classes [ className; "button" ]
                     Attr.href ref
                     Attr.title text
-                    Html.span [ Html.raw text ]
+                    Html.span [ yield! renderedLabel ]
                 ]
                 |> Some
             | None -> None

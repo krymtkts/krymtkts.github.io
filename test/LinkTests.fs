@@ -58,6 +58,13 @@ let private internalLinks =
             | Ok _ -> ()
 
             if path = "pages/sampla-page.html" then
+                let! pageTitle = page.TitleAsync()
+
+                pageTitle
+                |> Expecto.Flip.Expect.equal
+                    "The document title should contain plain text from front matter"
+                    "Blog Fable - Sample page code sample - subtitle"
+
                 let! titleCodeCount = page.Locator("h1.title code").CountAsync()
 
                 titleCodeCount
@@ -95,6 +102,14 @@ let private internalLinks =
 
                 Expect.equal (Some "prev button") (Option.ofObj previousClass) "Previous post button classes"
 
+                let! previousTitle = page.Locator("a.prev.button").GetAttributeAsync "title"
+
+                previousTitle
+                |> Option.ofObj
+                |> Expecto.Flip.Expect.equal
+                    "The previous post title should preserve its inline code markup"
+                    (Some "2023-02-01 About Markdown parser <code>code sample</code>")
+
                 let! nextClass = page.Locator("a.next.button").GetAttributeAsync "class"
 
                 Expect.equal (Some "next button") (Option.ofObj nextClass) "Next post button classes"
@@ -117,7 +132,20 @@ let private internalLinks =
                 let! inlineCodeCount = page.Locator(".booklog-page p code").CountAsync()
 
                 inlineCodeCount
-                |> Expecto.Flip.Expect.equal "Booklog notes should preserve inline code" 1
+                |> Expecto.Flip.Expect.equal "Booklog notes should preserve inline code" 2
+
+                let! strongCount = page.Locator(".booklog-page p strong").CountAsync()
+
+                strongCount
+                |> Expecto.Flip.Expect.equal "Booklog notes should preserve strong text" 2
+
+                let! noteLinkCount =
+                    page
+                        .Locator("a[href='/blog-fable/posts/2023-03-01-sample-post.html'][title='sample post']")
+                        .CountAsync()
+
+                noteLinkCount
+                |> Expecto.Flip.Expect.equal "Booklog notes should preserve Markdown link title and destination" 1
 
                 let! fencedCodeCount =
                     page.Locator(".booklog-page pre > code.language-plaintext").CountAsync()
